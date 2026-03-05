@@ -71,26 +71,30 @@ class WatermarkRemoverNode:
         Remove all sentences containing the word 'Watermark' from the text.
 
         Sentences are defined as ending with a period '.'.
+        Periods inside URLs (e.g. www.femjoy.com) are ignored so that
+        a URL within a watermark sentence does not cause the sentence
+        to be split prematurely.
         Returns the cleaned text and the count of removed sentences.
         """
-        # Split text into sentences by period, keeping the delimiter
-        # This regex splits on '.' while preserving sentence boundaries
-        sentence_pattern = re.compile(r"(?<=[^.])\.(?!\d)")
+        # Temporarily replace dots that are surrounded by word characters
+        # (letters/digits) so URL dots like .com or www. are not treated
+        # as sentence terminators.
+        PLACEHOLDER = "\x00"  # null byte – never appears in normal text
+        url_dot = re.compile(r'(?<=[a-zA-Z0-9])\.(?=[a-zA-Z0-9])')
+        protected = url_dot.sub(PLACEHOLDER, text)
 
-        # We split on periods but need to reconstruct carefully
-        # Strategy: find all sentence-ending segments
-        segments = re.split(r"(\.\s*)", text)
+        # Split into sentences on '. ' or '.' at end of string
+        segments = re.split(r"(\.\s*)", protected)
 
         sentences = []
         current = ""
         for segment in segments:
             current += segment
-            # If this segment ends with a period (and optional whitespace), it's a sentence end
             if re.match(r"\.\s*$", segment):
                 sentences.append(current)
                 current = ""
 
-        # If there's remaining text without a trailing period
+        # Remaining text without a trailing period
         if current.strip():
             sentences.append(current)
 
@@ -105,7 +109,8 @@ class WatermarkRemoverNode:
             else:
                 cleaned_sentences.append(sentence)
 
-        cleaned_text = "".join(cleaned_sentences)
+        # Restore placeholder dots back to real dots
+        cleaned_text = "".join(cleaned_sentences).replace(PLACEHOLDER, ".")
 
         # Clean up any double spaces or leading/trailing whitespace artifacts
         cleaned_text = re.sub(r"  +", " ", cleaned_text)
